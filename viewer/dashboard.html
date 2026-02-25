@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream control</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font: 16px/1.5 system-ui, sans-serif; background: #1a1a1a; color: #eee; min-height: 100vh; padding: 1rem; }
+    h1 { margin-bottom: 1rem; font-size: 1.25rem; }
+    .controls { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+    .controls label { margin-right: 0.25rem; }
+    .controls input[type="text"] { padding: 0.5rem; font-size: 1rem; border-radius: 6px; border: 1px solid #444; background: #333; color: #eee; width: 10rem; }
+    button { padding: 0.5rem 1rem; font-size: 1rem; cursor: pointer; border: none; border-radius: 6px; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    #start { background: #0a7; color: #fff; }
+    #end { background: #c43; color: #fff; }
+    #status { margin-bottom: 1rem; padding: 0.5rem; background: #333; border-radius: 6px; min-height: 2rem; }
+    .links { margin-bottom: 1rem; }
+    .links a { color: #6af; margin-right: 1rem; }
+    iframe { width: 100%; height: calc(100vh - 180px); border: 1px solid #333; border-radius: 6px; background: #000; }
+  </style>
+</head>
+<body>
+  <h1>Stream control</h1>
+  <div class="controls">
+    <label for="streamId">Stream ID</label>
+    <input type="text" id="streamId" value="livestream" placeholder="livestream" />
+    <button id="start">Start stream</button>
+    <button id="end">End stream</button>
+  </div>
+  <div id="status"></div>
+  <div class="links">
+    <a href="#" id="linkHls">HLS</a>
+    <a href="#" id="linkWebrtc">WebRTC</a>
+  </div>
+  <iframe id="streamFrame" title="Stream" style="display:none;"></iframe>
+  <p id="playbackHint">Start the stream, then playback will appear from the edge (edge/origin/stream).</p>
+  <script>
+    (function () {
+      var streamIdEl = document.getElementById('streamId');
+      var startBtn = document.getElementById('start');
+      var endBtn = document.getElementById('end');
+      var status = document.getElementById('status');
+      var streamFrame = document.getElementById('streamFrame');
+      var linkHls = document.getElementById('linkHls');
+      var linkWebrtc = document.getElementById('linkWebrtc');
+      var playbackHint = document.getElementById('playbackHint');
+      var edge = null;
+
+      function getStreamId() {
+        return (streamIdEl.value || 'livestream').trim() || 'livestream';
+      }
+
+      function setStatus(msg) {
+        status.textContent = msg;
+      }
+
+      function edgeBaseUrl(e) {
+        var scheme = window.location.protocol;
+        var host = (e && e.hostname) || location.hostname;
+        var port = (e && e.port) != null ? e.port : 8888;
+        return scheme + '//' + host + ':' + port;
+      }
+
+      function ensureEdge() {
+        if (edge) return Promise.resolve(edge);
+        return fetch('/api/edge')
+          .then(function (r) {
+            if (!r.ok) throw new Error('No edge: ' + r.status);
+            return r.json();
+          })
+          .then(function (e) { edge = e; return e; });
+      }
+
+      function pollStreamOrigin(streamId, maxAttempts) {
+        maxAttempts = maxAttempts || 60;
+        var attempt = 0;
+        function tryGet() {
+          return fetch('/api/stream-origin/' + encodeURIComponent(streamId))
+            .then(function (r) {
+              if (r.ok) return r.json();
+              if (r.status === 404 && attempt < maxAttempts) {
+                attempt++;
+                setStatus('Waiting for stream… (' + attempt + ')');
+                return new Promise(function (resolve) { setTimeout(resolve, 1500); }).then(tryGet);
+              }
+              return r.text().then(function (t) { throw new Error(t || r.status); });
+            });
+        }
+        return tryGet();
+      }
+
+      function setPlaybackUrl(originHostname, streamId) {
+        var base = edgeBaseUrl(edge);
+        var path = '/' + originHostname + '/' + streamId;
+        var hlsUrl = base + path + '/index.m3u8';
+        streamFrame.src = '/hls?url=' + encodeURIComponent(hlsUrl);
+        streamFrame.style.display = 'block';
+        playbackHint.style.display = 'none';
+        linkHls.href = hlsUrl;
+        linkWebrtc.href = base + path;
+      }
+
+      function post(url) {
+        var sid = getStreamId();
+        setStatus('…');
+        return fetch(url + '?stream_id=' + encodeURIComponent(sid), { method: 'POST' })
+          .then(function (r) {
+            if (r.ok) return r.json();
+            return r.text().then(function (t) { throw new Error(t || r.status); });
+          })
+          .then(function () { setStatus('OK'); })
+          .catch(function (e) {
+            setStatus('Error: ' + (e.message || e));
+          });
+      }
+
+      startBtn.addEventListener('click', function () {
+        var sid = getStreamId();
+        startBtn.disabled = true;
+        ensureEdge()
+          .then(function () { return fetch('/api/start-stream?stream_id=' + encodeURIComponent(sid), { method: 'POST' }); })
+          .then(function (r) {
+            if (!r.ok) return r.text().then(function (t) { throw new Error(t || r.status); });
+            return r.json();
+          })
+          .then(function () {
+            setStatus('Stream starting… polling for origin.');
+            return pollStreamOrigin(sid);
+          })
+          .then(function (origin) {
+            setStatus('Playing from edge.');
+            setPlaybackUrl(origin.hostname, sid);
+          })
+          .catch(function (e) {
+            setStatus('Error: ' + (e.message || e));
+          })
+          .finally(function () { startBtn.disabled = false; });
+      });
+
+      endBtn.addEventListener('click', function () {
+        endBtn.disabled = true;
+        post('/api/end-stream').finally(function () { endBtn.disabled = false; });
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# Livestream local dev: add these hostnames so the camera and browser can reach Docker services.
+#
+# Easiest: run from repo root:
+#   make hosts-add    # add (prompts for sudo)
+#   make hosts-remove # remove
+#   make hosts-status # check if block is present
+#
+# Manual add (macOS/Linux): append the following block to /etc/hosts
+# Manual remove: delete the block between the two comment lines.
+#
+# --- livestream local dev (make hosts-add) ---
+127.0.0.1 mediamtx mediamtx2 mediamtx3 registry edge1 edge2 edge3 controller viewer
+# --- end livestream local dev ---

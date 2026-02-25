@@ -1,0 +1,139 @@
+services:
+  mediamtx:
+    build: ./mediamtx-origin
+    image: mediamtx-origin:latest
+    container_name: mediamtx
+    restart: unless-stopped
+    ports:
+      - "1935:1935"
+    environment:
+      REGISTRY_ORIGIN_HOSTNAME: ${REGISTRY_ORIGIN_HOSTNAME:-mediamtx}
+      REGISTRY_URL: ${REGISTRY_URL:-http://registry:8000}
+    depends_on:
+      - registry
+
+  mediamtx2:
+    build: ./mediamtx-origin
+    image: mediamtx-origin:latest
+    container_name: mediamtx2
+    restart: unless-stopped
+    ports:
+      - "1936:1935"
+    environment:
+      REGISTRY_ORIGIN_HOSTNAME: mediamtx2
+      REGISTRY_URL: ${REGISTRY_URL:-http://registry:8000}
+    depends_on:
+      - registry
+
+  mediamtx3:
+    build: ./mediamtx-origin
+    image: mediamtx-origin:latest
+    container_name: mediamtx3
+    restart: unless-stopped
+    ports:
+      - "1937:1935"
+    environment:
+      REGISTRY_ORIGIN_HOSTNAME: mediamtx3
+      REGISTRY_URL: ${REGISTRY_URL:-http://registry:8000}
+    depends_on:
+      - registry
+
+  edge1:
+    build: ./mediamtx-edge
+    image: mediamtx-edge:latest
+    container_name: edge1
+    restart: unless-stopped
+    ports:
+      - "18888:8888"
+      - "18889:8889"
+      - "18189:8189/udp"
+    environment:
+      EDGE_HOSTNAME: edge1
+      EDGE_PORT: 18888
+      REGISTRY_URL: ${REGISTRY_URL:-http://registry:8000}
+    depends_on:
+      - registry
+      - mediamtx
+      - mediamtx2
+      - mediamtx3
+
+  edge2:
+    build: ./mediamtx-edge
+    image: mediamtx-edge:latest
+    container_name: edge2
+    restart: unless-stopped
+    ports:
+      - "18890:8888"
+      - "18891:8889"
+      - "18190:8189/udp"
+    environment:
+      EDGE_HOSTNAME: edge2
+      EDGE_PORT: 18890
+      REGISTRY_URL: ${REGISTRY_URL:-http://registry:8000}
+    depends_on:
+      - registry
+      - mediamtx
+      - mediamtx2
+      - mediamtx3
+
+  edge3:
+    build: ./mediamtx-edge
+    image: mediamtx-edge:latest
+    container_name: edge3
+    restart: unless-stopped
+    ports:
+      - "18892:8888"
+      - "18893:8889"
+      - "18191:8189/udp"
+    environment:
+      EDGE_HOSTNAME: edge3
+      EDGE_PORT: 18892
+      REGISTRY_URL: ${REGISTRY_URL:-http://registry:8000}
+    depends_on:
+      - registry
+      - mediamtx
+      - mediamtx2
+      - mediamtx3
+
+  mongodb:
+    image: mongo:7
+    container_name: mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+
+  registry:
+    build: ./registry
+    container_name: registry
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017
+    depends_on:
+      - mongodb
+
+  controller:
+    build: ./controller
+    container_name: controller
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+
+  viewer:
+    build: ./viewer
+    container_name: viewer
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      CONTROLLER_WS_URL: ws://controller:9000/ws
+      REGISTRY_URL: ${REGISTRY_URL:-http://registry:8000}
+    depends_on:
+      - controller
+      - registry
+
+volumes:
+  mongodb_data: {}

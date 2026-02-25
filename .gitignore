@@ -1,0 +1,14 @@
+# UV / Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+.pytest_cache/
+.coverage
+htmlcov/
+.env
+.env.local
+
+# IDE
+.vscode/

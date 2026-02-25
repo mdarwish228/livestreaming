@@ -1,0 +1,17 @@
+# Edge: HLS/WebRTC only; path ~origin/stream routes to rtmp://origin:1935/stream via $G1, $G2
+logLevel: info
+rtmp: false
+srt: false
+hls: true
+hlsAddress: :8888
+webrtc: true
+webrtcAddress: :8889
+hlsVariant: lowLatency
+hlsSegmentCount: 7
+hlsSegmentDuration: 500ms
+hlsPartDuration: 100ms
+
+paths:
+  "~^([a-zA-Z0-9_.-]+)/([a-zA-Z0-9_.-]+)$":
+    source: rtmp://$G1:1935/$G2
+    sourceOnDemand: true

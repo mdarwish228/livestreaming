@@ -1,0 +1,15 @@
+# Generated from template (REGISTRY_URL, REGISTRY_ORIGIN_HOSTNAME substituted in entrypoint)
+# Origin: RTMP in only; edge pulls via RTMP. No HLS/WebRTC/SRT.
+logLevel: info
+rtmp: true
+rtmpAddress: :1935
+srt: false
+hls: false
+webrtc: false
+
+paths:
+  livestream:
+    runOnReady: 'curl -sf -X POST __REGISTRY_URL__/streams -H "Content-Type: application/json" -d "{\"stream_id\":\"livestream\",\"origin_hostname\":\"__REGISTRY_ORIGIN_HOSTNAME__\"}"'
+
+pathDefaults:
+  source: publisher
