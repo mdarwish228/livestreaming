@@ -99,14 +99,13 @@ flowchart LR
   end
 
   User --> Viewer
-  Viewer -->|WS start + edge| Controller
+  Viewer -->|Start/End Stream| Controller
   Viewer -->|GET Edge / GET Stream| Registry
-  Camera -->|WS| Controller
-  Controller -->|Start + edge / End| Camera
+  Controller -->|Start/End Stream| Camera
   Camera -->|GET origins| Registry
-  Camera -->|RTMP edge/stream| Origin
-  Origin -->|RTMP push| Edge
-  Edge -->|Register / POST stream| Registry
+  Camera -->|RTMP| Origin
+  Origin -->|RTMP| Edge
+  Edge -->|Register stream| Registry
   Edge -->|HLS / WebRTC| Viewer
   Viewer --> User
 ```
