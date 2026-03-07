@@ -1,5 +1,6 @@
 # Generated from template (REGISTRY_URL, REGISTRY_ORIGIN_HOSTNAME substituted in entrypoint)
-# Origin: RTMP in only; edge pulls via RTMP. No HLS/WebRTC/SRT.
+# Origin: RTMP in only. Path edge/<edge-host>/<stream-id>; runOnReady pushes to rtmp://<edge>:1935/live/<stream-id> via ffmpeg.
+# Example: publish rtmp://origin:1935/edge/edge2/livestream → pushes to rtmp://edge2:1935/live/livestream
 logLevel: info
 rtmp: true
 rtmpAddress: :1935
@@ -8,8 +9,13 @@ hls: false
 webrtc: false
 
 paths:
-  livestream:
-    runOnReady: 'curl -sf -X POST __REGISTRY_URL__/streams -H "Content-Type: application/json" -d "{\"stream_id\":\"livestream\",\"origin_hostname\":\"__REGISTRY_ORIGIN_HOSTNAME__\"}"'
+  "~^edge/(.*)/(.*)$":
+    source: publisher
+    runOnReady: >
+      ffmpeg -fflags nobuffer -flags low_delay -probesize 32768 -analyzeduration 0
+      -i rtmp://localhost:1935/edge/$G1/$G2
+      -c copy -f flv -flush_packets 1 rtmp://$G1:1935/live/$G2
+    runOnReadyRestart: yes
 
 pathDefaults:
   source: publisher

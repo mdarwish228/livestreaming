@@ -17,8 +17,8 @@ Docs: http://localhost:8000/docs
 2. **POST /origins** — Register an origin (body: `hostname`). RTMP port is always 1935.
 3. **GET /edges** — Return a random edge (id, hostname, optional port). 404 if none
 4. **GET /origins** — Return a random origin (id, hostname). 404 if none
-5. **POST /streams** — Create stream–origin relationship (body: `stream_id`, `origin_hostname`). Validates origin exists.
-6. **GET /streams/{stream_id}** — Get the full origin object for a stream. 404 if not found.
+5. **POST /streams** — Create stream–edge relationship (body: `stream_id`, `edge_hostname`, optional `edge_port`). Validates edge exists. Called by the edge when it receives the pushed stream.
+6. **GET /streams/{stream_id}** — Get the edge that has this stream (hostname, optional port). 404 if not ready.
 7. **POST /clear** — Clear all data (edges, origins, streams).
 - **GET /health** — Health check
 
@@ -46,12 +46,12 @@ curl -s http://localhost:8000/edges
 # 4. Get a random origin (returns id + hostname)
 curl -s http://localhost:8000/origins
 
-# 5. Create stream–origin relationship (origin_hostname must match a registered origin)
+# 5. Create stream–edge relationship (edge_hostname must match a registered edge; called by edge when it receives the push)
 curl -s -X POST http://localhost:8000/streams \
   -H "Content-Type: application/json" \
-  -d '{"stream_id": "livestream", "origin_hostname": "origin1.example.com"}'
+  -d '{"stream_id": "livestream", "edge_hostname": "edge1.example.com", "edge_port": 18888}'
 
-# 6. Get origin for a stream (returns full origin: id, hostname, registered_at)
+# 6. Get edge for a stream (returns edge hostname, optional port). 404 if not ready.
 curl -s http://localhost:8000/streams/livestream
 
 # 7. Clear all registry data

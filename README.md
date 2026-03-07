@@ -1,6 +1,6 @@
 # Livestream
 
-A local development stack for low-latency live video: **origins** ingest RTMP, **edges** serve HLS/WebRTC with path-based routing, and a **registry** tracks which origin has which stream. A **viewer** dashboard starts the camera and plays the stream; the **camera** runs on the host and publishes to an origin via FFmpeg.
+A local development stack for low-latency live video: **origins** ingest RTMP and **push** the stream to an **edge**; **edges** receive the push and serve HLS/WebRTC to viewers. A **registry** tracks edges and which edge has which stream. The **viewer** dashboard gets an edge, tells the **controller** (which forwards to the **camera**), and the camera publishes to an origin using a path that encodes the target edge so the origin pushes to that edge. Playback is from the edge at `http://edge:port/live/<stream_id>/`.
 
 
 
@@ -43,10 +43,10 @@ Media servers often support other ingest options (e.g. RTSP) and other delivery 
 
 This stack uses an **origin–edge** layout: two kinds of servers with different jobs.
 
-- **Origins** are where the video comes in. The camera sends one stream to an origin. Origins are tuned for receiving: they accept the feed, maybe record it, and tell the registry “this stream is here.” They do not serve video to viewers.
-- **Edges** are where the video goes out. When someone opens the dashboard, their browser loads the stream from an edge. The edge pulls the live feed from the correct origin and delivers it in a form the browser can play (e.g. HLS or WebRTC).
+- **Origins** are where the video comes in. The camera sends one stream to an origin using a path that encodes the target edge (e.g. `edge/edge1/livestream`). The origin accepts the feed and **forwards** it to that edge at `rtmp://edge:1935/live/<stream_id>`. Origins do not serve video to viewers.
+- **Edges** are where the video goes out. They accept an RTMP **push** from the origin and serve HLS/WebRTC to the browser. When the edge receives the stream, it registers with the registry so the viewer knows playback is ready.
 
-Splitting ingest (origins) and delivery (edges) has a few benefits. You can add more origins when you have more cameras or streams, and more edges when you have more viewers, without mixing the two. The camera only talks to one origin; viewers only talk to edges, so one bad connection doesn’t tie up the whole path. The registry and path-based routing (e.g. `origin_name/stream_id`) tell each edge which origin to pull from, so the right stream reaches the right player.
+Splitting ingest (origins) and delivery (edges) has a few benefits. You can add more origins when you have more cameras or streams, and more edges when you have more viewers, without mixing the two. The camera only talks to one origin; the origin pushes to one edge; viewers only talk to edges. The viewer chooses the edge up front and sends it to the camera so the camera publishes to the origin with a path that tells the origin which edge to push to.
 
 **Placement** — In production you typically put the **origin close to the camera** (or the encoder): same region, same data center, or same LAN. That keeps the camera’s uplink short and stable, with less chance of packet loss or latency spikes. You put **edges close to viewers**: in the regions or networks where people watch. Viewers then get their stream from a nearby edge, so you avoid funneling all playback traffic through one central server.
 
@@ -55,7 +55,7 @@ Splitting ingest (origins) and delivery (edges) has a few benefits. You can add 
 - **Scale ingest and delivery separately** — More cameras? Add origins. More viewers? Add edges. You don’t have to over-provision one to fix the other.
 - **Isolation** — A single origin or edge can fail or get overloaded without taking down the whole system. Viewers hit edges; only the edge they use is affected.
 - **Clear roles** — Origins focus on receiving and maybe recording; edges focus on serving. Easier to tune, secure, and reason about.
-- **One upstream, many downstream** — The camera sends one stream to one origin. Edges pull from that origin and fan out to many viewers, so the camera’s uplink isn’t multiplied by viewer count.
+- **One upstream, many downstream** — The camera sends one stream to one origin; the origin pushes to one edge. The edge then fans out to many viewers, so the camera’s uplink isn’t multiplied by viewer count.
 
 **Drawbacks**
 
@@ -67,12 +67,12 @@ Splitting ingest (origins) and delivery (edges) has a few benefits. You can add 
 
 ## Overview
 
-- **Origins** — These are the servers that receive the live video from the camera. When you start a stream, the camera sends its feed to one of the origins. Each origin only handles receiving the stream; it doesn’t serve video directly to browsers.
-- **Edges** — These are the servers that deliver the stream to your browser. When you open the dashboard and hit play, the video you see comes from an edge. The edge fetches the live feed from the right origin and repackages it so the browser can play it smoothly.
-- **Registry** — A small directory that keeps track of which origins and edges are available, and which origin is currently receiving each stream. The camera, viewer, and servers all check the registry so they know where to send and where to read the video.
+- **Origins** — The servers that receive the live video from the camera. The camera publishes to path `edge/<edge_host>/<stream_id>` (e.g. `edge/edge2/livestream`). The origin forwards to `rtmp://<edge>:1935/live/<stream_id>`. Origins do not serve video to browsers.
+- **Edges** — The servers that receive the pushed stream from the origin and deliver it to your browser (HLS/WebRTC). When the edge receives the stream, it registers with the registry so the dashboard knows playback is ready. Playback URL is `http://edge:port/live/<stream_id>/index.m3u8`.
+- **Registry** — A directory of origins and edges, and which edge currently has each stream (set when the edge's runOnReady fires). The viewer gets an edge from the registry and sends it to the controller; the camera gets an origin from the registry.
 - **Controller** — A relay that connects the dashboard (where you click “Start stream”) to the camera app. When you start or stop a stream, the controller passes that command to the correct camera so only the right feed is turned on or off.
-- **Viewer** — The web app you open in your browser: the dashboard with the Start/End stream buttons and the video player. It talks to the controller to start and stop the camera, asks the registry where the stream is, and then loads the video from an edge so you can watch.
-- **Camera** — The app that runs on your computer (not in Docker), captures video from your capture device (e.g. a Cam Link or webcam), and sends it to an origin when you start a stream. It stays connected to the controller so it knows when to start and stop.
+- **Viewer** — The web app: dashboard with Start/End stream and the video player. It gets an edge from the registry, sends start_stream (with that edge) to the controller, polls the registry until the stream is registered at the edge, then loads the stream from `http://edge:port/live/<stream_id>/`.
+- **Camera** — The app that runs on your computer (not in Docker), captures from your device, and publishes to an origin when the controller says start. It receives the edge from the controller and gets an origin from the registry, then publishes to `rtmp://origin:1935/edge/<edge_host>/<stream_id>` (e.g. `edge/edge2/livestream`).
 
 Everything except the camera runs in Docker. The camera runs on your machine so it can use your physical capture device. For the camera and your browser to reach the Docker services by name, you add them to your hosts file once with `make hosts-add`.
 
@@ -99,15 +99,14 @@ flowchart LR
   end
 
   User --> Viewer
-  Viewer -->|WS| Controller
-  Viewer -->|GET Edge / GET Stream-Origin| Registry
+  Viewer -->|WS start + edge| Controller
+  Viewer -->|GET Edge / GET Stream| Registry
   Camera -->|WS| Controller
-  Controller -->|Start/Stop Stream| Camera
+  Controller -->|Start + edge / End| Camera
   Camera -->|GET origins| Registry
-  Camera -->|RTMP| Origin
-  Origin -->|Register/Publish Stream| Registry
-  Edge -->|Register| Registry
-  Edge -->|RTMP pull| Origin
+  Camera -->|RTMP edge/stream| Origin
+  Origin -->|RTMP push| Edge
+  Edge -->|Register / POST stream| Registry
   Edge -->|HLS / WebRTC| Viewer
   Viewer --> User
 ```
@@ -166,7 +165,7 @@ make dashboard
 In the browser:
 
 1. Click **Start stream**.
-2. Wait until it says “Playing from edge.” (the dashboard polls the registry until the stream–origin is registered).
+2. Wait until it says “Playing from edge.” (the dashboard polls the registry until the edge has registered the stream).
 3. The iframe shows the HLS stream from the edge.
 
 To stop: click **End stream**, and stop the camera with `Ctrl+C` in the camera terminal.
@@ -199,12 +198,12 @@ make down
 
 | Path | Description |
 |------|-------------|
-| **`mediamtx-origin/`** | Custom MediaMTX image that acts as an **ingest-only** origin. Exposes RTMP only (no HLS/WebRTC). On startup it registers its hostname with the registry; it uses a runOnReady hook so when a publisher connects it calls the registry `POST /streams` to bind that stream to this origin. Contains Dockerfile, entrypoint script, and a config template. |
-| **`mediamtx-edge/`** | Custom MediaMTX image that acts as a **playback-only** edge. Exposes HLS and WebRTC only (no RTMP ingest). Paths follow `origin_hostname/stream_id` and pull live from `rtmp://origin_hostname:1935/stream_id`. Registers its hostname and optional port with the registry so the viewer can build playback URLs. |
+| **`mediamtx-origin/`** | Custom MediaMTX image that acts as an **ingest-only** origin. Exposes RTMP only (no HLS/WebRTC). Accepts publish on path `edge/<edge_host>/<stream_id>`; **forward** sends to `rtmp://<edge>:1935/live/<stream_id>`. Registers its hostname with the registry on startup. Contains Dockerfile, entrypoint, and config template. |
+| **`mediamtx-edge/`** | Custom MediaMTX image that accepts **RTMP push** from the origin and serves HLS/WebRTC. Paths are single segment (e.g. `livestream`). When the edge receives the pushed stream, runOnReady runs `register-stream.sh`, which calls the registry `POST /streams` so the viewer knows playback is ready. Registers its hostname and port with the registry on startup. |
 | **`registry/`** | FastAPI app + MongoDB. Central directory of origins, edges, and which origin is currently serving each stream. Exposes REST endpoints: register/get edges, register/get origins, create/get stream–origin mapping, clear. Used by origins (on boot and runOnReady), edges (on boot), viewer (get edge, get origin for stream), and camera (get origin). See [registry/README.md](registry/README.md). |
 | **`controller/`** | WebSocket server that bridges the viewer and one or more cameras. Viewers and cameras connect with a role and (for cameras) a `stream_id`. The controller forwards start/end stream commands from the viewer to the camera that owns that `stream_id`, so only one camera is driven per stream. |
-| **`viewer/`** | FastAPI app that serves the dashboard and static pages (HLS, WebRTC). Proxies registry (get edge, get stream–origin) and talks to the controller over WebSocket. User flow: open dashboard → Start stream → viewer sends start to controller → camera publishes to an origin → viewer polls registry until stream–origin exists → builds edge URL and loads HLS/WebRTC in the page. |
-| **`camera/`** | Python WebSocket client plus FFmpeg. Runs on the **host** (not in Docker) so it can use a physical capture device (e.g. Cam Link). Connects to the controller with a `stream_id`; on start it fetches a random origin from the registry, builds `rtmp://hostname:1935/livestream`, and runs FFmpeg to publish. Supports lavfi (test pattern) or avfoundation (macOS). See [camera/README.md](camera/README.md). |
+| **`viewer/`** | FastAPI app that serves the dashboard and static pages (HLS, WebRTC). Gets an edge from the registry, sends start_stream (with that edge) to the controller, polls registry until the stream is registered at the edge, then builds playback URL `http://edge:port/live/<stream_id>/` and loads HLS/WebRTC. |
+| **`camera/`** | Python WebSocket client plus FFmpeg. Runs on the **host** (not in Docker) so it can use a physical capture device (e.g. Cam Link). Connects to the controller with a `stream_id`; on start it receives the edge from the controller, fetches an origin from the registry, and publishes to `rtmp://origin:1935/edge/<edge_host>/<stream_id>` so the origin forwards to that edge. See [camera/README.md](camera/README.md). |
 | **`scripts/hosts-update.sh`** | Script that adds or removes the livestream block in `/etc/hosts` so the host and browser can resolve Docker service names (`mediamtx`, `registry`, `viewer`, `edge1`, etc.). Used by `make hosts-add` and `make hosts-remove`. |
 | **`hosts.sample`** | Sample of the hosts block and instructions for manual `make hosts-add` / `make hosts-remove`. |
 | **`docker-compose.yml`** | Defines all services (origins, edges, registry, controller, viewer, MongoDB), their ports, env, and dependencies. |
@@ -216,12 +215,12 @@ make down
 
 1. **Origins** and **edges** start and register with the **registry** (hostname; edges also register port for the browser).
 2. User opens the **viewer** dashboard and clicks **Start stream** with a stream ID (e.g. `livestream`).
-3. **Viewer** gets an edge from the registry, then sends `start_stream` + `stream_id` to the **controller**.
-4. **Controller** forwards the command to the **camera** that registered with that `stream_id`.
-5. **Camera** fetches a random origin from the registry, builds `rtmp://<origin>:1935/livestream`, and starts FFmpeg to publish.
-6. When the first frame hits the **origin**, MediaMTX runs **runOnReady**, which calls the registry `POST /streams` with `stream_id=livestream` and `origin_hostname=<that origin>`.
-7. **Viewer** polls `GET /streams/livestream` until 200, then builds the playback URL: `http://<edge_host>:<edge_port>/<origin_hostname>/livestream/index.m3u8` and loads it in the HLS player.
-8. The **edge** receives the request for `<origin_hostname>/livestream`, pulls from `rtmp://<origin_hostname>:1935/livestream`, and serves HLS. Playback starts.
+3. **Viewer** gets an edge from the registry, then sends `start_stream` with `stream_id` and **edge** (hostname, port) to the **controller**.
+4. **Controller** forwards the command (including the edge) to the **camera** that registered with that `stream_id`.
+5. **Camera** fetches a random origin from the registry, builds the publish path `edge/<edge_host>/<stream_id>` (e.g. `edge/edge2/livestream`), and starts FFmpeg to `rtmp://<origin>:1935/edge/edge2/livestream`.
+6. When the first frame hits the **origin**, MediaMTX **forward** sends the stream to `rtmp://edge1:1935/live/livestream`. The **edge** receives it on path `live/livestream`.
+7. When the **edge** has the stream, its **runOnReady** calls the registry `POST /streams` with `stream_id=livestream`, `edge_hostname=edge1`, and `edge_port` so the registry knows the stream is ready at that edge.
+8. **Viewer** polls `GET /streams/livestream` until 200, then builds the playback URL `http://<edge_host>:<edge_port>/live/livestream/index.m3u8` and loads it in the HLS player. Playback starts.
 
 ---
 
@@ -239,7 +238,7 @@ make down
   Ensure `make up` has finished and edges have started; they register with the registry on boot.
 
 - **“Stream not found or not ready”**  
-  The camera must be running and must have received start; the origin runOnReady only fires when RTMP is actually publishing. Wait a few seconds or restart the stream.
+  The camera must be running and must have received start; the origin pushes to the edge, and the edge's runOnReady registers the stream when it receives the push. Wait a few seconds or restart the stream.
 
 - **Camera can’t connect to registry or controller**  
   Run `make hosts-add` so `registry` and `controller` resolve on the host. Check with `make hosts-status`.

@@ -5,8 +5,10 @@
 # Default: bring up everything in Docker (origins, edges, registry, controller, viewer).
 all: up
 
+# Build origin and edge images first (only they have build:); then start all services.
+# This avoids races from multiple services tagging the same image and ensures mediamtx2/3, edge2/3 have the image locally.
 up:
-	docker compose up -d --build
+	docker compose build mediamtx edge1 && docker compose up -d
 
 down:
 	docker compose down

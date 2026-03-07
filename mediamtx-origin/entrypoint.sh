@@ -10,7 +10,7 @@ if [ -n "$REGISTRY_ORIGIN_HOSTNAME" ]; then
     -H "Content-Type: application/json" \
     -d "$BODY"
   echo
-  # Generate config with runOnReady hook to register stream-origin when publisher connects
+  # Generate config: path edge/stream, runOnReady pushes to that edge via ffmpeg
   if [ -f /mediamtx.yml.template ]; then
     REGISTRY_URL="${REGISTRY_URL:-http://registry:8000}"
     sed -e "s|__REGISTRY_URL__|$REGISTRY_URL|g" -e "s|__REGISTRY_ORIGIN_HOSTNAME__|$REGISTRY_ORIGIN_HOSTNAME|g" \

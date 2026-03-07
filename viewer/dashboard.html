@@ -35,7 +35,7 @@
     <a href="#" id="linkWebrtc">WebRTC</a>
   </div>
   <iframe id="streamFrame" title="Stream" style="display:none;"></iframe>
-  <p id="playbackHint">Start the stream, then playback will appear from the edge (edge/origin/stream).</p>
+  <p id="playbackHint">Start the stream; the origin will push to the chosen edge and playback will appear.</p>
   <script>
     (function () {
       var streamIdEl = document.getElementById('streamId');
@@ -73,11 +73,11 @@
           .then(function (e) { edge = e; return e; });
       }
 
-      function pollStreamOrigin(streamId, maxAttempts) {
+      function pollStream(streamId, maxAttempts) {
         maxAttempts = maxAttempts || 60;
         var attempt = 0;
         function tryGet() {
-          return fetch('/api/stream-origin/' + encodeURIComponent(streamId))
+          return fetch('/api/stream/' + encodeURIComponent(streamId))
             .then(function (r) {
               if (r.ok) return r.json();
               if (r.status === 404 && attempt < maxAttempts) {
@@ -91,15 +91,15 @@
         return tryGet();
       }
 
-      function setPlaybackUrl(originHostname, streamId) {
+      function setPlaybackUrl(streamId) {
         var base = edgeBaseUrl(edge);
-        var path = '/' + originHostname + '/' + streamId;
-        var hlsUrl = base + path + '/index.m3u8';
+        var path = '/live/' + streamId + '/index.m3u8';
+        var hlsUrl = base + path;
         streamFrame.src = '/hls?url=' + encodeURIComponent(hlsUrl);
         streamFrame.style.display = 'block';
         playbackHint.style.display = 'none';
         linkHls.href = hlsUrl;
-        linkWebrtc.href = base + path;
+        linkWebrtc.href = base + '/live/' + streamId;
       }
 
       function post(url) {
@@ -120,18 +120,24 @@
         var sid = getStreamId();
         startBtn.disabled = true;
         ensureEdge()
-          .then(function () { return fetch('/api/start-stream?stream_id=' + encodeURIComponent(sid), { method: 'POST' }); })
+          .then(function (e) {
+            return fetch('/api/start-stream', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ stream_id: sid, edge: { hostname: e.hostname, port: e.port } })
+            });
+          })
           .then(function (r) {
             if (!r.ok) return r.text().then(function (t) { throw new Error(t || r.status); });
             return r.json();
           })
           .then(function () {
-            setStatus('Stream starting… polling for origin.');
-            return pollStreamOrigin(sid);
+            setStatus('Stream starting… waiting for edge to receive push.');
+            return pollStream(sid);
           })
-          .then(function (origin) {
+          .then(function () {
             setStatus('Playing from edge.');
-            setPlaybackUrl(origin.hostname, sid);
+            setPlaybackUrl(sid);
           })
           .catch(function (e) {
             setStatus('Error: ' + (e.message || e));

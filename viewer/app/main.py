@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import websockets
@@ -48,6 +48,13 @@ async def send_command(command: str, stream_id: str) -> None:
         await controller_ws.send(json.dumps({"command": command, "stream_id": stream_id}))
 
 
+async def send_command_with_edge(command: str, stream_id: str, edge: dict) -> None:
+    async with controller_ws_lock:
+        if controller_ws is None:
+            raise HTTPException(status_code=503, detail="Not connected to controller")
+        await controller_ws.send(json.dumps({"command": command, "stream_id": stream_id, "edge": edge}))
+
+
 def create_app(static_dir: str) -> FastAPI:
     app = FastAPI(title="Viewer")
 
@@ -79,9 +86,14 @@ def create_app(static_dir: str) -> FastAPI:
         return FileResponse(str(static_path / "webrtc.html"))
 
     @app.post("/api/start-stream")
-    async def api_start_stream(stream_id: str = "livestream"):
+    async def api_start_stream(body: dict = Body(...)):
+        """Start stream; body must include stream_id and edge (hostname, optional port)."""
+        stream_id = body.get("stream_id", "livestream")
+        edge = body.get("edge")
+        if not edge or not edge.get("hostname"):
+            raise HTTPException(status_code=400, detail="edge.hostname required")
         try:
-            await send_command("start_stream", stream_id)
+            await send_command_with_edge("start_stream", stream_id, edge)
             return {"status": "ok", "stream_id": stream_id}
         except HTTPException:
             raise
@@ -104,9 +116,9 @@ def create_app(static_dir: str) -> FastAPI:
             r.raise_for_status()
             return r.json()
 
-    @app.get("/api/stream-origin/{stream_id}")
-    async def api_stream_origin(stream_id: str):
-        """Return origin for stream (hostname). 404 if not ready."""
+    @app.get("/api/stream/{stream_id}")
+    async def api_stream(stream_id: str):
+        """Return edge that has this stream (hostname, optional port). 404 if not ready."""
         async with httpx.AsyncClient() as client:
             r = await client.get(f"{REGISTRY_URL}/streams/{stream_id}")
             if r.status_code == 404:

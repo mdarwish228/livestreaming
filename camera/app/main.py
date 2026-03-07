@@ -73,10 +73,13 @@ def build_ffmpeg_args(rtmp_url: str) -> list[str]:
     ]
 
 
-async def start_stream(ws: aiohttp.ClientWebSocketResponse) -> None:
+async def start_stream(ws: aiohttp.ClientWebSocketResponse, edge: dict | None = None) -> None:
     global ffmpeg_process
     if ffmpeg_process is not None:
         await ws.send_str(json.dumps({"status": "error", "stream_id": STREAM_ID, "message": "Stream already running"}))
+        return
+    if not edge or not edge.get("hostname"):
+        await ws.send_str(json.dumps({"status": "error", "stream_id": STREAM_ID, "message": "Start stream requires edge (hostname) from controller"}))
         return
     try:
         origin = await get_origin()
@@ -84,10 +87,13 @@ async def start_stream(ws: aiohttp.ClientWebSocketResponse) -> None:
         logger.exception("Failed to get origin")
         await ws.send_str(json.dumps({"status": "error", "stream_id": STREAM_ID, "message": str(e)}))
         return
-    hostname = origin["hostname"]
+    origin_hostname = origin["hostname"]
     rtmp_port = origin.get("port") or RTMP_PORT
-    rtmp_url = f"rtmp://{hostname}:{rtmp_port}/{STREAM_PATH}"
-    logger.info("Starting FFmpeg to %s", rtmp_url)
+    # Publish path: edge/<edge_host>/<stream_id> so origin forwards to rtmp://edge:1935/live/<stream_id>
+    edge_hostname = edge["hostname"]
+    publish_path = f"edge/{edge_hostname}/{STREAM_PATH}"
+    rtmp_url = f"rtmp://{origin_hostname}:{rtmp_port}/{publish_path}"
+    logger.info("Starting FFmpeg to %s (origin will push to edge %s)", rtmp_url, edge_hostname)
     args = build_ffmpeg_args(rtmp_url)
     try:
         ffmpeg_process = await asyncio.create_subprocess_exec(
@@ -96,7 +102,7 @@ async def start_stream(ws: aiohttp.ClientWebSocketResponse) -> None:
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.PIPE,
         )
-        await ws.send_str(json.dumps({"status": "stream_started", "stream_id": STREAM_ID, "origin": hostname, "rtmp_host": hostname, "rtmp_port": rtmp_port}))
+        await ws.send_str(json.dumps({"status": "stream_started", "stream_id": STREAM_ID, "origin": origin_hostname, "edge": edge_hostname, "rtmp_host": origin_hostname, "rtmp_port": rtmp_port}))
     except Exception as e:
         logger.exception("Failed to start FFmpeg")
         await ws.send_str(json.dumps({"status": "error", "stream_id": STREAM_ID, "message": str(e)}))
@@ -133,7 +139,7 @@ async def run() -> None:
                                 data = json.loads(msg.data)
                                 cmd = data.get("command")
                                 if cmd == "start_stream":
-                                    await start_stream(ws)
+                                    await start_stream(ws, edge=data.get("edge"))
                                 elif cmd == "end_stream":
                                     await end_stream(ws)
                             except json.JSONDecodeError as e:

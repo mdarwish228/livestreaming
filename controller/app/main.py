@@ -66,7 +66,10 @@ async def websocket_endpoint(websocket: WebSocket):
                     cam = cameras.get(sid)
                     if cam:
                         try:
-                            await cam.send_json({"command": cmd})
+                            fwd = {"command": cmd}
+                            if cmd == "start_stream" and "edge" in msg:
+                                fwd["edge"] = msg["edge"]
+                            await cam.send_json(fwd)
                             logger.info("Forwarded %s to camera stream_id=%s", cmd, sid)
                         except Exception:
                             await websocket.send_json({"status": "error", "message": f"Camera for stream_id={sid!r} disconnected"})

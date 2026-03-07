@@ -1,7 +1,6 @@
 import os
 from datetime import datetime, timezone
 
-from bson import ObjectId
 from fastapi import FastAPI, HTTPException
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field
@@ -43,7 +42,8 @@ class RegisterOrigin(BaseModel):
 
 class StreamRelation(BaseModel):
     stream_id: str = Field(..., min_length=1)
-    origin_hostname: str = Field(..., min_length=1)
+    edge_hostname: str = Field(..., min_length=1)
+    edge_port: int | None = Field(None, description="Host-mapped HLS port for playback URL")
 
 
 # --- Endpoints ---
@@ -104,44 +104,44 @@ async def get_origin():
 
 @app.post("/streams")
 async def create_stream_relation(body: StreamRelation):
-    """Create or update origin–stream relationship (e.g. called by origin hook when publisher connects)."""
+    """Create or update stream–edge relationship (e.g. called by edge hook when it receives the pushed stream)."""
     db = get_db()
-    origin = await db.origins.find_one({"hostname": body.origin_hostname})
-    if not origin:
-        raise HTTPException(status_code=404, detail="Origin not found")
-    origin_id = str(origin["_id"])
+    edge = await db.edges.find_one({"hostname": body.edge_hostname})
+    if not edge:
+        raise HTTPException(status_code=404, detail="Edge not found")
+    edge_id = str(edge["_id"])
     now = datetime.now(timezone.utc)
     doc = {
         "stream_id": body.stream_id,
-        "origin_id": origin_id,
+        "edge_id": edge_id,
+        "edge_hostname": body.edge_hostname,
         "created_at": now,
     }
+    if body.edge_port is not None:
+        doc["edge_port"] = body.edge_port
     result = await db.streams.replace_one({"stream_id": body.stream_id}, doc, upsert=True)
     rid = result.upserted_id
     if rid is None:
         s = await db.streams.find_one({"stream_id": body.stream_id})
         rid = s["_id"] if s else None
-    return {"id": str(rid), "stream_id": body.stream_id, "origin_id": origin_id}
+    return {"id": str(rid), "stream_id": body.stream_id, "edge_id": edge_id}
 
 
 @app.get("/streams/{stream_id}")
-async def get_stream_origin(stream_id: str):
-    """Get the full origin object for a stream. 404 if stream or origin not found."""
+async def get_stream_edge(stream_id: str):
+    """Get the edge that has this stream (hostname, optional port). 404 if stream not ready."""
     db = get_db()
     stream = await db.streams.find_one({"stream_id": stream_id})
     if not stream:
         raise HTTPException(status_code=404, detail="Stream not found")
-    try:
-        origin = await db.origins.find_one({"_id": ObjectId(stream["origin_id"])})
-    except Exception:
-        raise HTTPException(status_code=404, detail="Origin not found")
-    if not origin:
-        raise HTTPException(status_code=404, detail="Origin not found")
-    return {
-        "id": str(origin["_id"]),
-        "hostname": origin["hostname"],
-        "registered_at": origin["registered_at"].isoformat(),
+    out = {
+        "id": stream.get("edge_id", ""),
+        "hostname": stream["edge_hostname"],
+        "registered_at": stream["created_at"].isoformat() if stream.get("created_at") else None,
     }
+    if stream.get("edge_port") is not None:
+        out["port"] = stream["edge_port"]
+    return out
 
 
 @app.post("/clear")

@@ -3,7 +3,7 @@
 WebSocket client that connects to the **controller** with a unique **stream_id** and runs FFmpeg when it receives start/end stream commands. **Runs on the host only** (not in Docker), e.g. so it can use the Cam Link and VideoToolbox on Mac.
 
 - On connect, sends `{"role": "camera", "stream_id": "<id>"}`. The controller uses this to route viewer commands to this camera.
-- On **start_stream**: calls registry `GET /origins`, then starts FFmpeg (avfoundation + h264_videotoolbox by default on Mac) to `rtmp://{hostname}:{port}/{STREAM_PATH}` (e.g. `rtmp://mediamtx:1935/livestream`).
+- On **start_stream**: receives the **edge** (hostname, optional port) from the controller, calls registry `GET /origins`, then starts FFmpeg to `rtmp://{origin_hostname}:1935/edge/{edge_hostname}/{STREAM_PATH}` (e.g. `rtmp://mediamtx:1935/edge/edge2/livestream`). The origin forwards to `rtmp://edge:1935/live/<stream_id>`.
 - On **end_stream**: stops the FFmpeg process. Status messages include `stream_id`.
 
 ## Run
