@@ -55,12 +55,18 @@ async def send_command_with_edge(command: str, stream_id: str, edge: dict) -> No
         await controller_ws.send(json.dumps({"command": command, "stream_id": stream_id, "edge": edge}))
 
 
+_NO_CACHE = {"Cache-Control": "no-store, must-revalidate"}
+
+
 def create_app(static_dir: str) -> FastAPI:
     app = FastAPI(title="Viewer")
 
     static_path = Path(static_dir)
     if static_path.exists():
         app.mount("/static", StaticFiles(directory=str(static_path)), name="static")
+
+    def _html(path: Path) -> FileResponse:
+        return FileResponse(str(path), headers=_NO_CACHE)
 
     @app.on_event("startup")
     async def startup():
@@ -70,20 +76,20 @@ def create_app(static_dir: str) -> FastAPI:
     async def index():
         dashboard = static_path / "dashboard.html"
         if dashboard.exists():
-            return FileResponse(str(dashboard))
-        return FileResponse(str(static_path / "index.html"))
+            return _html(dashboard)
+        return _html(static_path / "index.html")
 
     @app.get("/index.html")
     async def index_html():
-        return FileResponse(str(static_path / "index.html"))
+        return _html(static_path / "index.html")
 
     @app.get("/hls")
     async def hls_page():
-        return FileResponse(str(static_path / "index.html"))
+        return _html(static_path / "index.html")
 
     @app.get("/webrtc")
     async def webrtc_page():
-        return FileResponse(str(static_path / "webrtc.html"))
+        return _html(static_path / "webrtc.html")
 
     @app.post("/api/start-stream")
     async def api_start_stream(body: dict = Body(...)):
@@ -102,9 +108,11 @@ def create_app(static_dir: str) -> FastAPI:
     async def api_end_stream(stream_id: str = "livestream"):
         try:
             await send_command("end_stream", stream_id)
-            return {"status": "ok", "stream_id": stream_id}
         except HTTPException:
             raise
+        async with httpx.AsyncClient() as client:
+            await client.delete(f"{REGISTRY_URL}/streams/{stream_id}")
+        return {"status": "ok", "stream_id": stream_id}
 
     @app.get("/api/edge")
     async def api_edge():

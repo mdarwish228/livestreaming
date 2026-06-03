@@ -189,7 +189,7 @@ make down
 | `make hosts-remove` | Remove the livestream block from `/etc/hosts`. |
 | `make hosts-status` | Show whether the hosts block is present. |
 | `make camera` | Run the camera client on the host (use after `make up` and `make hosts-add`). |
-| `make dashboard` | Open the viewer dashboard in the browser (`http://viewer:8080`; requires hosts). |
+| `make dashboard` | Rebuild/restart the viewer and open the dashboard (`http://viewer:8080`; requires hosts). |
 
 ---
 

@@ -127,6 +127,14 @@ async def create_stream_relation(body: StreamRelation):
     return {"id": str(rid), "stream_id": body.stream_id, "edge_id": edge_id}
 
 
+@app.delete("/streams/{stream_id}")
+async def delete_stream(stream_id: str):
+    """Remove stream–edge mapping (e.g. when stream ends)."""
+    db = get_db()
+    await db.streams.delete_one({"stream_id": stream_id})
+    return {"status": "ok", "stream_id": stream_id}
+
+
 @app.get("/streams/{stream_id}")
 async def get_stream_edge(stream_id: str):
     """Get the edge that has this stream (hostname, optional port). 404 if stream not ready."""

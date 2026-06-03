@@ -124,6 +124,11 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
+    volumes:
+      - ./viewer/dashboard.html:/app/dashboard.html:ro
+      - ./viewer/viewer.css:/app/viewer.css:ro
+      - ./viewer/index.html:/app/index.html:ro
+      - ./viewer/webrtc.html:/app/webrtc.html:ro
     environment:
       CONTROLLER_WS_URL: ws://controller:9000/ws
       REGISTRY_URL: ${REGISTRY_URL:-http://registry:8000}

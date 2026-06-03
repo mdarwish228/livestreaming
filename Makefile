@@ -40,4 +40,5 @@ camera camera-local:
 	uv run python app/main.py
 
 dashboard:
-	open http://viewer:8080
+	docker compose up -d --build viewer
+	open "http://viewer:8080/?v=2"

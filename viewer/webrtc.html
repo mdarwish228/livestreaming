@@ -4,31 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Stream (WebRTC)</title>
-  <style>
-    * { margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; background: #000; }
-    #video { width: 100%; height: 100%; object-fit: contain; display: block; }
-    #message {
-      position: absolute; left: 0; top: 0; width: 100%; height: 100%;
-      display: flex; align-items: center; justify-content: center; text-align: center;
-      font: bold 16px/1.4 Arial, sans-serif; color: #fff;
-      padding: 20px; box-sizing: border-box; pointer-events: none;
-      text-shadow: 0 0 5px #000;
-    }
-  </style>
+  <link rel="stylesheet" href="/static/viewer.css?v=2">
 </head>
-<body>
+<body class="page-player">
   <video id="video" controls muted playsinline autoplay></video>
-  <div id="message">Connecting…</div>
+  <div id="message" role="status" aria-live="polite">Connecting…</div>
   <script>
     (function () {
       var params = new URLSearchParams(location.search || '');
       var path = params.get('stream') || 'livestream';
       var host = params.get('host') || location.hostname;
+      var port = params.get('port') || '8889';
       var scheme = (location.protocol === 'https:') ? 'https:' : 'http:';
-      var whepUrl = (location.port === '8889')
+      var whepUrl = (location.port === '8889' && !params.get('host'))
         ? location.origin + '/' + path + '/whep'
-        : scheme + '//' + host + ':8889/' + path + '/whep';
+        : scheme + '//' + host + ':' + port + '/' + path + '/whep';
       var video = document.getElementById('video');
       var message = document.getElementById('message');
       var pc = null;
